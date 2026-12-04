@@ -93,7 +93,7 @@ SSL_KEY = SSL_DIR / "key.pem"
 # falla (sin internet, Vercel caído), cae solo a la URL local de siempre —
 # nunca rompe el flujo, mismo criterio que el resto del proyecto.
 UPLOAD_TO_CLOUD = True
-VERCEL_BASE_URL = "https://frameit-lac.vercel.app"
+VERCEL_BASE_URL = "https://frameit-photobooth.vercel.app"
 
 
 def upload_to_vercel(endpoint, body, content_type):
