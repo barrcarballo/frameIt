@@ -528,6 +528,7 @@ async function capturePhoto() {
   // Safari en iPad devuelve undefined ahí) — se detecta una sola vez acá
   // y, si falta, se aplica el filtro a mano después con applyManualFilter.
   const supportsCtxFilter = typeof ctx.filter === "string";
+  console.log("[FrameIt DEBUG] supportsCtxFilter:", supportsCtxFilter, "session.filter:", session.filter);
 
   ctx.save();
   // ctx.filter acepta la misma sintaxis que el CSS "filter" — mismo string
@@ -543,7 +544,10 @@ async function capturePhoto() {
   drawCoverCrop(ctx, source, srcW, srcH, canvas.width, canvas.height);
   ctx.restore();
 
-  if (!supportsCtxFilter) applyManualFilter(ctx, canvas.width, canvas.height);
+  if (!supportsCtxFilter) {
+    console.log("[FrameIt DEBUG] aplicando filtro manual, ops:", MANUAL_FILTER_OPS[session.filter]?.length);
+    applyManualFilter(ctx, canvas.width, canvas.height);
+  }
 
   // Marco generativo encima, sin espejar (es una decoración fija, no la
   // cara de la persona) — versión cuadrada, dibujada 1:1 sin recortar ni
