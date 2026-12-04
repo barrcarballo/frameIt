@@ -874,7 +874,40 @@ const EXPORT_H = 1920; // resolución real de IG Stories (9:16) — antes 640x11
 // para estas últimas `filterCss` y `frameImg` se aplican acá porque el
 // clip crudo no los tiene, y se espejan porque MediaRecorder grabó el
 // stream crudo de la cámara (no la versión espejada que se ve en pantalla).
+// Buffer reusable para filtrar clips de video a mano cuando ctx.filter no
+// está soportado (ver capturePhoto más arriba, mismo problema) — evita
+// crear un canvas nuevo en cada cuadro de la grabación del Live (corre
+// muchas veces por segundo durante los 10s que dura, ver
+// composeFinalVideoBlob). Se dibuja en un buffer SIN rotar (mucho más
+// simple que filtrar dentro del canvas ya rotado/trasladado de
+// drawRotatedStrip), y después ese buffer ya filtrado se compone encima
+// con un drawImage normal — drawImage respeta la transformación vigente,
+// así que queda en el lugar correcto sin tener que lidiar con la rotación acá.
+const filterBufferCanvas = document.createElement("canvas");
+const filterBufferCtx = filterBufferCanvas.getContext("2d");
+
+function drawFilteredMedia(targetCtx, media, mw, mh, destW, destH, destX, destY, mirror) {
+  // Redimensionar un canvas lo limpia Y puede reasignar su buffer interno —
+  // evitarlo cuando ya mide lo mismo (lo normal: todas las celdas de una
+  // misma tira comparten tamaño, y esto corre muchas veces por segundo
+  // durante la grabación del Live).
+  if (filterBufferCanvas.width !== destW || filterBufferCanvas.height !== destH) {
+    filterBufferCanvas.width = destW;
+    filterBufferCanvas.height = destH;
+  }
+  filterBufferCtx.save();
+  if (mirror) {
+    filterBufferCtx.translate(destW, 0);
+    filterBufferCtx.scale(-1, 1);
+  }
+  drawCoverCrop(filterBufferCtx, media, mw, mh, destW, destH, 0, 0);
+  filterBufferCtx.restore();
+  applyManualFilter(filterBufferCtx, destW, destH);
+  targetCtx.drawImage(filterBufferCanvas, destX, destY);
+}
+
 function drawRotatedStrip(ctx, mediaEls, cx, cy, w, deg, { matColor = "#ffffff", darken = false, shadow = false, bottomPad, filterCss, frameImg } = {}) {
+  const supportsCtxFilter = typeof ctx.filter === "string";
   const pad = w * 0.075;
   const padBottom = bottomPad ?? pad; // más grueso en modo "single" — silueta de polaroid real
   const cellW = w - pad * 2;
@@ -907,17 +940,22 @@ function drawRotatedStrip(ctx, mediaEls, cx, cy, w, deg, { matColor = "#ffffff",
     const mw = isVideo ? media.videoWidth : media.naturalWidth || media.width;
     const mh = isVideo ? media.videoHeight : media.naturalHeight || media.height;
 
-    if (filterCss) ctx.filter = filterCss;
-    if (isVideo) {
-      ctx.save();
-      ctx.translate(-w / 2 + pad + cellW, 0);
-      ctx.scale(-1, 1);
-      drawCoverCrop(ctx, media, mw, mh, cellW, cellH, 0, y);
-      ctx.restore();
+    const destX = -w / 2 + pad;
+    if (filterCss && !supportsCtxFilter) {
+      drawFilteredMedia(ctx, media, mw, mh, cellW, cellH, destX, y, isVideo);
     } else {
-      drawCoverCrop(ctx, media, mw, mh, cellW, cellH, -w / 2 + pad, y);
+      if (filterCss) ctx.filter = filterCss;
+      if (isVideo) {
+        ctx.save();
+        ctx.translate(destX + cellW, 0);
+        ctx.scale(-1, 1);
+        drawCoverCrop(ctx, media, mw, mh, cellW, cellH, 0, y);
+        ctx.restore();
+      } else {
+        drawCoverCrop(ctx, media, mw, mh, cellW, cellH, destX, y);
+      }
+      if (filterCss) ctx.filter = "none";
     }
-    if (filterCss) ctx.filter = "none";
 
     if (darken) {
       ctx.fillStyle = "rgba(0,0,0,0.69)";
@@ -1079,7 +1117,20 @@ async function composeFinalVideoBlob() {
 
   return new Promise((resolve) => {
     let rafId;
-    const draw = () => {
+    // Este canvas nunca se muestra en pantalla (no se agrega al DOM) — solo
+    // importa lo que captura MediaRecorder a EXPORT_VIDEO_FPS, así que no
+    // tiene sentido redibujar (y recién ahí aplicar el filtro manual, el
+    // paso más caro de todo esto) a la frecuencia nativa de rAF (~60fps).
+    const frameIntervalMs = 1000 / EXPORT_VIDEO_FPS;
+    let lastDrawTime = -Infinity; // así el primer frame (llamado a mano, sin "now") nunca se salta
+
+    const draw = (now = performance.now()) => {
+      if (now - lastDrawTime < frameIntervalMs) {
+        rafId = requestAnimationFrame(draw);
+        return;
+      }
+      lastDrawTime = now;
+
       drawCoverCrop(ctx, bgImg, bgImg.naturalWidth || bgImg.width, bgImg.naturalHeight || bgImg.height, EXPORT_VIDEO_W, EXPORT_VIDEO_H);
       drawRotatedStrip(ctx, videos, layout.cx, layout.clusterCy, layout.stripW, 13.49, {
         matColor: "#3d0303",

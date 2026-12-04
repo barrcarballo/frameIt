@@ -925,3 +925,33 @@ reiniciar `startExportCountdown()` aparte, ese timer ya corre en loop
 leyendo el mismo `idleDeadline` global que `resetIdleTimer()` actualiza,
 así que el texto en pantalla se ajusta solo en el próximo tick (1s).
 Confirmado funcionando en la Pi real.
+
+### Filtros tampoco se aplicaban al Live exportado (video, no la foto)
+
+Era el "pendiente" que había quedado anotado arriba: `drawRotatedStrip()`
+—la función que compone los clips de video dentro del canvas de
+grabación del Live— tiene la misma dependencia de `ctx.filter` que
+`capturePhoto()`, y en esta Safari sigue siendo `undefined`. Se
+confirmó que sí afectaba al video exportado (se veía bien en la vista
+previa en vivo porque esa usa `filter` CSS sobre el `<video>`, pero no
+en el archivo final que se descarga al escanear el QR).
+
+Fix: igual estrategia que en la foto (operaciones de píxel a mano), pero
+acá el dibujo pasa por un canvas ya rotado/trasladado
+(`ctx.translate(cx,cy); ctx.rotate(rad)`), y filtrar píxeles rotados a
+mano sería mucho más complicado. Solución: un canvas intermedio chico
+SIN rotar (`filterBufferCanvas`, creado una sola vez y reusado) donde se
+dibuja el frame del video, se le aplica `applyManualFilter()` ahí (con
+ejes normales), y recién ese resultado ya filtrado se compone sobre el
+canvas rotado con un `drawImage()` común — `drawImage` respeta la
+transformación vigente del contexto destino, así que no hace falta
+lidiar con la rotación en el paso del filtro. Mismo gate de siempre:
+`typeof ctx.filter === "string"`, cero cambio de comportamiento para
+navegadores que sí lo soportan.
+
+De paso, como el canvas de grabación nunca se muestra en pantalla (no
+está en el DOM), no tenía sentido redibujar (y filtrar, el paso más
+caro) a la frecuencia nativa de `requestAnimationFrame` (~60fps) cuando
+`MediaRecorder` solo captura a `EXPORT_VIDEO_FPS` (20) — se agregó un
+throttle simple por tiempo (`lastDrawTime`/`frameIntervalMs`) para no
+hacer el trabajo de más.
