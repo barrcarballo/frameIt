@@ -248,6 +248,16 @@ class FrameItHandler(http.server.SimpleHTTPRequestHandler):
         return None
 
     def end_headers(self):
+        # No cachear código/markup (html/js/css) — Safari en iOS fue
+        # particularmente agresivo cacheando app.js, al punto de servir una
+        # versión vieja incluso después de un "hard refresh" manual (se
+        # confirmó mirando los números de línea de un error en consola: no
+        # coincidían con el archivo actual). Las imágenes/fuentes/audio sí
+        # se benefician de cachear (no cambian seguido y pesan más).
+        path = self.path.split("?", 1)[0]
+        if path.endswith((".html", ".js", ".css")):
+            self.send_header("Cache-Control", "no-cache, no-store, must-revalidate")
+
         # Solo en /galeria.html: habilita el aislamiento cross-origin que
         # pide ffmpeg.wasm para correr multi-thread (varios núcleos en vez
         # de uno solo) al convertir el Live a MP4 — "credentialless" en vez
@@ -255,7 +265,7 @@ class FrameItHandler(http.server.SimpleHTTPRequestHandler):
         # Vercel Blob (cross-origin) sin control sobre sus headers; con
         # "require-corp" esas cargas se romperían si Vercel Blob no manda
         # Cross-Origin-Resource-Policy.
-        if self.path.split("?", 1)[0] == "/galeria.html":
+        if path == "/galeria.html":
             self.send_header("Cross-Origin-Opener-Policy", "same-origin")
             self.send_header("Cross-Origin-Embedder-Policy", "credentialless")
         super().end_headers()
