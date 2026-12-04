@@ -237,6 +237,89 @@ const FILTERS = {
   analog: "saturate(1.6) contrast(1.1) brightness(0.92) sepia(0.15) hue-rotate(-6deg)",
 };
 
+// Fallback manual (sin ctx.filter) para navegadores que no lo soportan —
+// confirmado: Safari en iPad devuelve ctx.filter === undefined, así que
+// asignarle un string ahí no hace nada, en silencio (por eso el filtro se
+// veía bien en el preview en vivo, que usa CSS normal sobre el <video>,
+// pero no en la foto capturada, que dependía de esta propiedad del canvas).
+// Reimplementa a mano, con operaciones de píxel sobre ImageData, las
+// mismas 5 combinaciones de FILTERS de arriba — no un parser genérico de
+// CSS filter, alcanza con cubrir exactamente estos 5 presets fijos.
+function clamp255(v) {
+  return v < 0 ? 0 : v > 255 ? 255 : v;
+}
+
+function opGrayscale(amount) {
+  return (r, g, b) => {
+    const gray = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    return [r + (gray - r) * amount, g + (gray - g) * amount, b + (gray - b) * amount];
+  };
+}
+
+function opSepia(amount) {
+  return (r, g, b) => [
+    r * (0.393 + 0.607 * (1 - amount)) + g * (0.769 - 0.769 * (1 - amount)) + b * (0.189 - 0.189 * (1 - amount)),
+    r * (0.349 - 0.349 * (1 - amount)) + g * (0.686 + 0.314 * (1 - amount)) + b * (0.168 - 0.168 * (1 - amount)),
+    r * (0.272 - 0.272 * (1 - amount)) + g * (0.534 - 0.534 * (1 - amount)) + b * (0.131 + 0.869 * (1 - amount)),
+  ];
+}
+
+function opSaturate(amount) {
+  return (r, g, b) => {
+    const gray = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    return [gray + (r - gray) * amount, gray + (g - gray) * amount, gray + (b - gray) * amount];
+  };
+}
+
+function opContrast(amount) {
+  return (r, g, b) => [(r - 128) * amount + 128, (g - 128) * amount + 128, (b - 128) * amount + 128];
+}
+
+function opBrightness(amount) {
+  return (r, g, b) => [r * amount, g * amount, b * amount];
+}
+
+function opHueRotate(deg) {
+  const rad = (deg * Math.PI) / 180;
+  const cos = Math.cos(rad);
+  const sin = Math.sin(rad);
+  return (r, g, b) => [
+    r * (0.213 + cos * 0.787 - sin * 0.213) + g * (0.715 - cos * 0.715 - sin * 0.715) + b * (0.072 - cos * 0.072 + sin * 0.928),
+    r * (0.213 - cos * 0.213 + sin * 0.143) + g * (0.715 + cos * 0.285 + sin * 0.14) + b * (0.072 - cos * 0.072 - sin * 0.283),
+    r * (0.213 - cos * 0.213 - sin * 0.787) + g * (0.715 - cos * 0.715 + sin * 0.715) + b * (0.072 + cos * 0.928 + sin * 0.072),
+  ];
+}
+
+const MANUAL_FILTER_OPS = {
+  "": [],
+  bw: [opGrayscale(1)],
+  sepia: [opSepia(0.9), opContrast(1.05)],
+  vintage: [opSepia(0.2), opSaturate(1.2), opContrast(0.85), opBrightness(1.1)],
+  analog: [opSaturate(1.6), opContrast(1.1), opBrightness(0.92), opSepia(0.15), opHueRotate(-6)],
+};
+
+// Aplica el filtro de session.filter a todo el canvas (vía getImageData),
+// pixel por pixel — se usa SOLO cuando ctx.filter no está soportado.
+function applyManualFilter(ctx, width, height) {
+  const ops = MANUAL_FILTER_OPS[session.filter];
+  if (!ops || !ops.length) return;
+
+  const imageData = ctx.getImageData(0, 0, width, height);
+  const data = imageData.data;
+  for (let i = 0; i < data.length; i += 4) {
+    let r = data[i];
+    let g = data[i + 1];
+    let b = data[i + 2];
+    for (const op of ops) {
+      [r, g, b] = op(r, g, b);
+    }
+    data[i] = clamp255(r);
+    data[i + 1] = clamp255(g);
+    data[i + 2] = clamp255(b);
+  }
+  ctx.putImageData(imageData, 0, 0);
+}
+
 function applySessionFilter() {
   const css = FILTERS[session.filter] ?? "none";
   ["cameraFeed", "captureFeed"].forEach((id) => {
@@ -441,11 +524,16 @@ async function capturePhoto() {
   canvas.height = Math.round(640 / CROP_RATIO);
   const ctx = canvas.getContext("2d");
 
+  // ctx.filter no está soportado en todos los navegadores (confirmado:
+  // Safari en iPad devuelve undefined ahí) — se detecta una sola vez acá
+  // y, si falta, se aplica el filtro a mano después con applyManualFilter.
+  const supportsCtxFilter = typeof ctx.filter === "string";
+
   ctx.save();
   // ctx.filter acepta la misma sintaxis que el CSS "filter" — mismo string
   // que ya se ve en el preview en vivo, aplicado SOLO a la foto (no al
   // marco, que se dibuja después con el filter reseteado).
-  ctx.filter = FILTERS[session.filter] ?? "none";
+  if (supportsCtxFilter) ctx.filter = FILTERS[session.filter] ?? "none";
   if (isLive) {
     // La webcam se muestra espejada (scaleX(-1) en CSS); la guardamos igual
     // a como la vio la persona en el preview.
@@ -454,6 +542,8 @@ async function capturePhoto() {
   }
   drawCoverCrop(ctx, source, srcW, srcH, canvas.width, canvas.height);
   ctx.restore();
+
+  if (!supportsCtxFilter) applyManualFilter(ctx, canvas.width, canvas.height);
 
   // Marco generativo encima, sin espejar (es una decoración fija, no la
   // cara de la persona) — versión cuadrada, dibujada 1:1 sin recortar ni
