@@ -845,3 +845,72 @@ el `fetch` inicial al relay — en la Pi (donde el relay sí existe y
 contesta en bien menos de un segundo, confirmado en pruebas anteriores)
 no cambia nada; en deploys sin relay, cae mucho más rápido a la cámara
 propia del dispositivo.
+
+### Sesión del 2026-12-04: clic de obturador en iOS + filtros no se aplicaban
+
+Dos bugs reportados por la usuaria, resueltos en la misma sesión (y una
+causa raíz de infraestructura que explicó por qué costó tanto probarlos).
+
+**1. El clic de obturador no sonaba en la iPad** (sí en la Mac). Causa:
+iOS Safari exige que un elemento `<audio>` se reproduzca al menos una
+vez dentro de un gesto de usuario DIRECTO (un tap real, no un timer)
+para "desbloquearlo" — sin esto, cuando `playShutterClick()` se dispara
+desde la cuenta regresiva (un `setInterval`, no un gesto directo), iOS
+lo bloquea en silencio con `NotAllowedError`. Los sonidos de Web Audio
+API (beep, QR listo) no tienen este problema — por eso esos sí sonaban
+y el clic no. Fix: `unlockShutterAudio()`, llamado en el primer toque
+real de toda la sesión (pantalla de bienvenida) y de nuevo en el botón
+"Capturar" (más cerca en el tiempo, con más margen para que el archivo
+ya esté cargado).
+
+**2. Los filtros (B&N, sepia, vintage, analógico) no se aplicaban a la
+foto capturada** (el marco sí, el filtro no — ni en modo 1 foto ni en
+tira de 3). Confirmado en consola:
+`document.createElement('canvas').getContext('2d').filter` devuelve
+`undefined` en esta versión de Safari — **esa versión de Safari no
+soporta `ctx.filter` para nada**, así que asignarle un string en
+`capturePhoto()` no hacía nada, en silencio (por eso el filtro se veía
+bien en la cámara en vivo, que usa un `filter` CSS normal sobre el
+`<video>`, pero no en la foto capturada, que dependía de esta propiedad
+del canvas). Fix: reimplementado el filtro a mano con operaciones de
+píxel sobre `ImageData` (`applyManualFilter`, `MANUAL_FILTER_OPS`) — las
+mismas 5 combinaciones de `FILTERS`, replicando las fórmulas estándar de
+grayscale/sepia/saturate/contrast/brightness/hue-rotate (verificadas con
+un script aparte: identidad en los extremos de cada operación). Se
+detecta `typeof ctx.filter === "string"` una sola vez por captura; si es
+soportado, sigue usando `ctx.filter` como siempre, sin cambios para esos
+navegadores. **Pendiente:** `drawRotatedStrip()` (el Live exportado)
+tiene la misma dependencia de `ctx.filter` para los clips de video — no
+confirmado todavía si sufre el mismo problema ahí (no reportado, pero es
+el mismo código no soportado); parchearlo ahí es más complejo porque el
+dibujo pasa por un canvas rotado/trasladado.
+
+**La causa de fondo que complicó diagnosticar los dos:** la Pi llevaba
+**8 commits atrasada** sin que nadie lo notara — `git pull` parecía
+andar pero en realidad fallaba en silencio, bloqueado por un cambio sin
+commitear en `server.py` (alguien había editado `VERCEL_BASE_URL`
+directo en la Pi en vez de hacer pull, en su momento — resultó ser
+idéntico al commit `dd91876` que ya existía en el historial). Mientras
+esto no se resolvió, CUALQUIER fix que se pusheara nunca llegaba a
+probarse de verdad, dando la falsa impresión de que los fixes "no
+andaban" cuando en realidad nunca se habían ejecutado. Se detectó
+comparando los números de línea de un error en consola contra el
+archivo actual (no coincidían) y confirmando con `curl` directo contra
+la Pi (`Last-Modified` de hace semanas). Se resolvió con
+`git checkout -- server.py` (descartar el cambio redundante) + `git pull`
+limpio.
+
+**Lección para el futuro:** si un fix pusheado "no se nota" después de
+varios intentos de `git pull` + reinicio, verificar PRIMERO
+`git status`/`git log` en el servidor real (¿está behind? ¿hay cambios
+sin commitear bloqueando el merge?) antes de asumir que es caché del
+navegador o un bug en el código nuevo — much más rápido de descartar que
+seguir iterando a ciegas sobre un código que ni siquiera se está
+ejecutando.
+
+**De paso:** se agregó `Cache-Control: no-cache, no-store, must-revalidate`
+en `server.py` para `.html`/`.js`/`.css` (no para imágenes/fuentes/audio,
+que sí se benefician de cachear) — Safari en iOS fue particularmente
+agresivo cacheando `app.js` incluso con "hard refresh" manual, así que
+esto evita que un problema de caché real se sume a confundir el
+diagnóstico la próxima vez.
