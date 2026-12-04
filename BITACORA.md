@@ -914,3 +914,14 @@ que sí se benefician de cachear) — Safari en iOS fue particularmente
 agresivo cacheando `app.js` incluso con "hard refresh" manual, así que
 esto evita que un problema de caché real se sume a confundir el
 diagnóstico la próxima vez.
+
+### Botones "Volver al inicio" / "Necesito más tiempo" en Entrega
+
+Agregados en el hueco entre el handle de Instagram y la cuenta
+regresiva (`.export-actions`, mismo componente `.btn` que ya usa
+Preview). "Volver al inicio" llama a `showScreen("welcome")` directo.
+"Necesito más tiempo" solo llama a `resetIdleTimer()` — no hace falta
+reiniciar `startExportCountdown()` aparte, ese timer ya corre en loop
+leyendo el mismo `idleDeadline` global que `resetIdleTimer()` actualiza,
+así que el texto en pantalla se ajusta solo en el próximo tick (1s).
+Confirmado funcionando en la Pi real.
