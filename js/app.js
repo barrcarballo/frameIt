@@ -79,7 +79,10 @@ function bindIdleWatchers() {
 
 function bindWelcomeScreen() {
   const welcome = document.querySelector('[data-screen="welcome"]');
-  welcome.addEventListener("click", () => showScreen("mode"));
+  welcome.addEventListener("click", () => {
+    unlockShutterAudio(); // primer toque real de la sesión — ver unlockShutterAudio
+    showScreen("mode");
+  });
 }
 
 function bindModeScreen() {
@@ -391,6 +394,24 @@ function playShutterClick() {
   } catch (err) {
     console.warn("[FrameIt] No se pudo reproducir el clic del obturador:", err);
   }
+}
+
+// iOS Safari exige que un elemento <audio> se reproduzca al menos una vez
+// dentro de un gesto de usuario DIRECTO (un tap real, no un timer) para
+// "desbloquearlo" — si no, cuando playShutterClick() se dispara más tarde
+// desde la cuenta regresiva (un setInterval, no un gesto directo), iOS lo
+// bloquea en silencio. Los sonidos de Web Audio API (beep, QR listo) no
+// tienen este problema — por eso ésos sí sonaban en la iPad y el clic no.
+// Se llama una sola vez, en el primer toque real de toda la sesión (ver
+// bindWelcomeScreen).
+function unlockShutterAudio() {
+  shutterClickAudio
+    .play()
+    .then(() => {
+      shutterClickAudio.pause();
+      shutterClickAudio.currentTime = 0;
+    })
+    .catch(() => {}); // en navegadores que no lo necesitan, no pasa nada raro
 }
 
 async function capturePhoto() {
