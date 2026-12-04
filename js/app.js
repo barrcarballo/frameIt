@@ -219,7 +219,10 @@ function bindSelectionScreen() {
     });
   });
 
-  captureBtn.addEventListener("click", () => showScreen("capturing"));
+  captureBtn.addEventListener("click", () => {
+    unlockShutterAudio(); // segundo intento, más cerca de la cuenta regresiva (ver unlockShutterAudio)
+    showScreen("capturing");
+  });
 }
 
 // Mismo string de filter CSS reusado en 3 lugares: los circulitos de
@@ -411,7 +414,11 @@ function unlockShutterAudio() {
       shutterClickAudio.pause();
       shutterClickAudio.currentTime = 0;
     })
-    .catch(() => {}); // en navegadores que no lo necesitan, no pasa nada raro
+    .catch((err) => {
+      // Si esto mismo falla, el desbloqueo no funcionó — vale la pena verlo
+      // en consola para diagnosticar (antes quedaba en silencio).
+      console.warn("[FrameIt] No se pudo desbloquear el audio del obturador:", err);
+    });
 }
 
 async function capturePhoto() {
