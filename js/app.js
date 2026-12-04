@@ -839,6 +839,14 @@ function renderExportPrint() {
   uploadAndRenderQr();
 }
 
+function bindExportScreen() {
+  document.getElementById("exportHomeBtn").addEventListener("click", () => showScreen("welcome"));
+  // No arranca nada de cero — resetIdleTimer() ya recalcula idleDeadline
+  // con los 2 minutos completos, y startExportCountdown() (ya corriendo)
+  // lo refleja solo en el próximo tick, sin hacer falta reiniciarlo.
+  document.getElementById("exportMoreTimeBtn").addEventListener("click", resetIdleTimer);
+}
+
 function loadImage(src) {
   return new Promise((resolve, reject) => {
     const img = new Image();
@@ -1263,6 +1271,7 @@ function init() {
   bindPickerTabs();
   bindPreviewScreen();
   bindBackgroundScreen();
+  bindExportScreen();
   bindIdleWatchers();
   showScreen("welcome");
   initCamera(); // pide permiso de entrada, para que ya esté lista al llegar a "selection"

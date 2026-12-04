@@ -1141,3 +1141,15 @@ video.frame-thumb-photo {
   font-size: 24px;
   white-space: nowrap;
 }
+
+/* Entre el handle de Instagram (termina ~top:590) y la cuenta regresiva
+   (top:684) — mismo eje central que el resto de los textos de esta
+   pantalla (x=745), mismo componente .btn que ya usa Preview. */
+.export-actions {
+  position: absolute;
+  top: 605px;
+  left: 745px;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 14px;
+}
