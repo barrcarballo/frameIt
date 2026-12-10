@@ -999,3 +999,13 @@ symlink estable por vendor+modelo+serial que `udev` mantiene fijo sin
 importar el orden de carga de los drivers, en vez de depender del
 número `/dev/videoN` que puede volver a cambiar en cualquier próximo
 reinicio o reinstalación.
+
+**Segundo gotcha, después de arreglar el dispositivo:** la webcam seguía
+cayendo a la cámara local de la iPad. Confirmado con el inspector de
+Safari (iPad por cable): `AbortError: Fetch is aborted` /
+`timeout esperando el video del relay` — el pedido real SÍ llegaba a la
+Pi, pero el timeout del fetch en `getWebcamViaRelay()` (2.5s, pensado
+para cuando NO hay relay corriendo y hay que caer rápido a la cámara
+local) era muy corto para lo que tarda la Pi real en abrir la webcam UVC
+y negociar el SDP. Subido a 6s (y el timeout total de espera del video,
+de 8s a 12s, para dejar margen después de un fetch lento).

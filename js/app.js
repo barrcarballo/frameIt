@@ -137,20 +137,21 @@ async function getWebcamViaRelay() {
 
   const trackPromise = new Promise((resolve, reject) => {
     pc.ontrack = (event) => resolve(event.streams[0]);
-    setTimeout(() => reject(new Error("timeout esperando el video del relay")), 8000);
+    setTimeout(() => reject(new Error("timeout esperando el video del relay")), 12000);
   });
 
   const offerDesc = await pc.createOffer();
   await pc.setLocalDescription(offerDesc);
   await waitForIceGathering(pc);
 
-  // Timeout corto acá (no el de 8s de arriba, que es para esperar el video
-  // una vez que el relay YA contestó) — en deploys sin relay (Vercel, no
-  // tiene webcam_relay.py corriendo en ningún lado) esta conexión no existe
-  // directamente, y sin esto la Mac tardaba varios segundos de más antes
-  // de caer a la cámara propia vía getUserMedia.
+  // Timeout del fetch en sí (no el de 12s de arriba, que es para esperar el
+  // video una vez que el relay YA contestó) — pensado para cuando NO hay
+  // relay corriendo (ej. desarrollo en la Mac, o el deploy de Vercel) y hay
+  // que caer rápido a getUserMedia local. 2.5s quedaba corto para la Pi real:
+  // abrir la webcam UVC + negociar el SDP tarda más que eso, así que un
+  // pedido real abortaba antes de que el relay llegara a contestar.
   const abortController = new AbortController();
-  const fetchTimeout = setTimeout(() => abortController.abort(), 2500);
+  const fetchTimeout = setTimeout(() => abortController.abort(), 6000);
 
   let res;
   try {
