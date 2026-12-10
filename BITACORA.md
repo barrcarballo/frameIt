@@ -1009,3 +1009,19 @@ para cuando NO hay relay corriendo y hay que caer rápido a la cámara
 local) era muy corto para lo que tarda la Pi real en abrir la webcam UVC
 y negociar el SDP. Subido a 6s (y el timeout total de espera del video,
 de 8s a 12s, para dejar margen después de un fetch lento).
+
+**Tercer gotcha:** con el timeout arreglado, el fetch llegaba bien pero
+`pc.ontrack` nunca disparaba (timeout de 12s esperando el video, sin
+ningún error en el servidor — una petición exitosa no deja rastro en
+el log). Causa: la Pi tenía DOS interfaces de red activas a la vez
+(Wi-Fi + el cable Ethernet que habíamos conectado antes para
+diagnosticar la red, y que quedó enchufado). Con las dos arriba,
+`aiortc` junta candidatos ICE de ambas interfaces y la negociación se
+confunde — desconectando el cable Ethernet (dejando solo Wi-Fi, como
+fue siempre) se resolvió. Webcam funcionando de nuevo.
+
+**Resumen de la cadena completa de hoy:** SD corrupta → reinstalación
+completa → `/dev/video0` ya no era la webcam (symlink por-id) → timeout
+de fetch muy corto para la Pi real → webcam con conexión USB floja
+(se desconectaba sola, confirmado con `dmesg`) → doble interfaz de red
+confundiendo ICE. Cinco causas distintas, todas tapando a la siguiente.
