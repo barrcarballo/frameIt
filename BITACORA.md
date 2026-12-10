@@ -955,3 +955,47 @@ caro) a la frecuencia nativa de `requestAnimationFrame` (~60fps) cuando
 `MediaRecorder` solo captura a `EXPORT_VIDEO_FPS` (20) — se agregó un
 throttle simple por tiempo (`lastDrawTime`/`frameIntervalMs`) para no
 hacer el trabajo de más.
+
+## Sesión — SD card muerta, reinstalación completa de la Pi
+
+La SD card original falló a nivel físico (se caía del bus ante cualquier
+lectura sostenida — confirmado con `e2fsck -n` fallando con
+"Device not configured" a los pocos bloques, no corrupción lógica).
+Diagnosticado desde la Mac: ni Wi-Fi ni Ethernet directo al router
+mostraban la Pi en la red (ping, ARP, barrido de toda la subred), con
+las luces del puerto Ethernet encendidas — descartaba capa física de
+red y apuntaba a que el sistema nunca llegaba a levantarla.
+
+**Reinstalación completa:**
+- SD nueva, Raspberry Pi OS Lite (64-bit) vía Raspberry Pi Imager, con
+  hostname `miniphotobooth`, usuario `barbarac`, Wi-Fi y SSH
+  preconfigurados en las opciones avanzadas del Imager (para no
+  necesitar pantalla/teclado en la Pi).
+- `git clone` del repo, certificado HTTPS regenerado a mano con
+  `openssl` (mismo SAN: hostname + localhost + IP LAN + 127.0.0.1 — la
+  IP cambió de `.12` a `.11` porque no había reserva DHCP, solo config
+  manual vieja).
+- Venv `.venv-webrtc` + `pip install aiortc aiohttp` — instaló todo
+  desde wheels precompilados de piwheels.org, sin compilar nada.
+- Servicios systemd copiados desde `systemd/` y habilitados.
+- Perfil de certificado reinstalado en la iPad (el viejo quedó
+  apuntando a una clave que ya no existe).
+
+**Gotcha post-reinstalación:** el Live (cámara USB) mostraba la cámara
+de la iPad en vez de la de la Pi. `/dev/video0` (hardcodeado en
+`VIDEO_DEVICE`, `webcam_relay.py`) ya no era la webcam — con el kernel
+nuevo, los nodos `bcm2835-codec`/`bcm2835-isp` se numeraron distinto y
+corrieron a la Logitech C920 a `/dev/video1`. El fetch desde la app
+(`https://.../8444/offer`) nunca llegaba a loguear nada en el
+servidor porque el error pasaba en el momento de abrir la cámara del
+lado del relay, no en la red (confirmado paso a paso: certificado
+confiado, CORS/preflight bien manejado en `cors_middleware`, puerto
+abierto — lo único que quedaba era el dispositivo). Se encontró con
+`v4l2-ctl --list-devices`.
+
+**Fix para que no se repita:** cambiado a
+`/dev/v4l/by-id/usb-046d_HD_Pro_Webcam_C920_8A71F62F-video-index0` —
+symlink estable por vendor+modelo+serial que `udev` mantiene fijo sin
+importar el orden de carga de los drivers, en vez de depender del
+número `/dev/videoN` que puede volver a cambiar en cualquier próximo
+reinicio o reinstalación.

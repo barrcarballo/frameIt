@@ -40,13 +40,20 @@ SSL_CERT = ROOT / "ssl" / "cert.pem"
 SSL_KEY = ROOT / "ssl" / "key.pem"
 WEBRTC_PORT = 8444
 
-VIDEO_DEVICE = "/dev/video0"
+VIDEO_DEVICE = "/dev/v4l/by-id/usb-046d_HD_Pro_Webcam_C920_8A71F62F-video-index0"
 VIDEO_SIZE = "1280x720"  # prueba: más resolución, fps bajo para compensar
 VIDEO_FRAMERATE = "18"
 
 # Un solo viewer esperado (el kiosco) — se guarda la conexión activa para
-# cerrarla antes de abrir una nueva. /dev/video0 es de acceso exclusivo:
-# dos MediaPlayer abiertos a la vez sobre la misma webcam fallan.
+# cerrarla antes de abrir una nueva. La webcam es de acceso exclusivo: dos
+# MediaPlayer abiertos a la vez sobre la misma cámara fallan.
+#
+# Se usa el symlink estable de /dev/v4l/by-id/ (por vendor+modelo+serial) en
+# vez de /dev/videoN directo — el número que el kernel asigna a esa cámara
+# puede cambiar entre reinicios/reinstalaciones según el orden en que carga
+# cada driver (bcm2835-codec, bcm2835-isp, etc.), mientras que el symlink
+# por-id no se mueve. Confirmar con "ls -la /dev/v4l/by-id/" si hace falta
+# reinstalar la Pi de nuevo.
 _active_pc = None
 _active_player = None
 
